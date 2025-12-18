@@ -1,174 +1,102 @@
-### 1. Architecture & Design
+# FlexiRule
 
-Based on the actual source code, FlexiRule is a Frappe/ERPNext app that implements a graph-based rule engine for business logic orchestration. The design is modular, with a clear separation between configuration (DocTypes), registration (decorators and registry), coordination (event triggering), and execution (engine). It leverages Frappe's hook system for integration and uses Redis/local caching for performance.
+**FlexiRule** is an advanced graph-based rule and orchestration engine for **Frappe/ERPNext**. It allows users to visually design and manage complex business logic—such as validations, deduplication, data enrichment, and process automation—without relying on scattered Python hooks.
 
-**Key Modules:**
-- **`__init__.py` (root and ruleflow)**: Defines version and aliases decorators for process methods.
-- **`hooks.py` (root)**: App configuration, including doc_events that trigger rule execution on Frappe document events (e.g., before_save). Defines allowed modules for security, excluded DocTypes, and scheduler events (e.g., log cleanup). Install/migrate hooks sync process methods.
-- **`tasks.py`**: Scheduled tasks like clearing old execution logs (daily, deletes logs >30 days).
-- **`ruleflow/decorators.py`**: `@process_method` decorator for registering reusable Python functions with metadata (category, schemas, side effects, etc.).
-- **`ruleflow/hooks.py`**: Wrapper functions for event handling, eligibility checks, and cache clearing.
-- **`ruleflow/core/registry.py`**: Syncs decorated methods to the "Process Method" DocType, handling upsert and pruning orphaned methods.
-- **`ruleflow/core/coordinator.py`**: Central coordinator for rule execution. Handles caching (Redis for active rules, local for requests), eligibility checks (active status, conditions, filters), and dispatches to engine or enqueues async.
-- **`ruleflow/core/evaluator.py`**: Evaluates JSON conditions with logical operators (AND/OR, nested), supporting field resolution, operators (==, >, contains, regex), and safe resolution of values (fields, literals, methods).
-- **`ruleflow/core/engine.py`**: Core execution engine. Builds action maps, initializes context with safe Frappe proxy, executes graph with cycle/loop detection (visit counts), timeouts (thread-based), and handles node types (Condition, Process, Loop, etc.). Includes proxies for read-only docs and restricted API to prevent mutations in pure methods.
-- **`ruleflow/methods/validation.py`**: Example process methods (e.g., validate_required_fields, validate_field_pattern) decorated for registration, with config schemas.
-- **DocTypes (JSON definitions)**: 
-  - `Rule`: Configures target DocType, event, filters, conditions, mode (sync/async), actions (child table).
-  - `Rule Action`: Child for graph nodes (types: Condition, Process, Loop, etc.), with config, mappings, flow control (next steps), visual metadata.
-  - `Process Method`: Stores registered methods with schemas, stats, side effects.
+The engine executes rules securely with built-in observability, making it ideal for enterprise-grade customizations in ERPNext environments.
 
-**Workflow Orchestration:**
-- **Triggering**: Frappe hooks call `execute_rules`, which uses Coordinator to check if active rules exist (cached), filter by conditions/filters/roles, and execute.
-- **Graph Execution**: Engine starts at entry action, traverses based on outcomes (true/false paths), supports loops (visit limits to prevent infinity), waits, sub-rules, and stops. Each process node executes a method with input/output mapping, config validation (jsonschema), retries, and timeouts.
-- **Extensibility**: New methods added via decorator in allowed modules, auto-synced on install/migrate. Graphs built visually, stored in Rule Actions.
+- **Repository**: [github.com/Sendipad/flexirule](https://github.com/Sendipad/flexirule)
+- **License**: AGPL-3.0
+- **Status**: Actively in development (last update: December 17, 2025)
+- **Topics**: frappe, erpnext, rules-engine, process-automation
 
-The design prioritizes safety (sandboxing, read-only proxies) and observability (logs, stats).
+## Why FlexiRule?
 
-### 2. Functionality
+Traditional ERPNext customizations often scatter business logic across Python hooks, leading to:
+- Difficult auditing and debugging
+- Hard-to-maintain code
+- Risks during upgrades and deployments
 
-FlexiRule supports declarative rules for validation, enrichment, deduplication, etc., via graph nodes and reusable methods.
+FlexiRule centralizes logic into a **declarative, visual, and versionable system**, improving standardization, maintainability, and collaboration.
 
-**Supported Action Types:**
-- From Rule Action DocType: Condition (evaluate expressions), Process (execute methods), Loop (iterate with condition), Stop (halt flow), Switch (multi-branch), Wait (delay), Sub-Rule (nested rules).
-- Outcomes: True/false paths, return variables stored in context.
+It evolves from prior projects: UPH → Business Rule Hub → Bolton → FlexiRule.
 
-**Rule Execution Flow:**
-- Event triggers hook → Coordinator checks cache/eligibility (active, event match, JSON conditions via Evaluator, Python filters via safe_eval).
-- If eligible, engine initializes context (doc, safe frappe, vars), executes graph: 
-  - For Condition: Evaluate (JSON or Python), branch accordingly.
-  - For Process: Resolve inputs, validate config schema, execute method (with timeout/retry), map outputs.
-  - For Loop: Check condition, iterate body or exit.
-  - Handles errors (stop/continue/retry/rollback/escalate).
-- Async: Enqueue if mode set, for non-blocking.
-- Logging: Per-action logs, path trace, errors.
+## Key Features
 
-**Process Method Integration:**
-- Decorated functions (e.g., validate_required_fields) define schemas for config/input/output.
-- Registry syncs to DocType on install.
-- Execution: Engine calls with resolved context, validates schemas (jsonschema), enforces side effects (pure: no mutations via proxy).
-- Examples from validation.py: Required fields check, pattern matching (regex/email/phone), range validation, uniqueness, conditional required.
+- **Graph-Based Logic Flows** — Build rules as nodes (Conditions, Processes, Loops, Decisions, etc.) with branching based on outcomes.
+- **Reusable Process Methods** — Pre-built and extensible methods for common tasks like validation, deduplication (exact/fuzzy with blocking for large datasets), enrichment, notifications, and blocking actions.
+- **Visual Rule Builder** — Drag-and-drop interface for designing graphs and configuring actions.
+- **Robust Execution Engine**:
+  - Sandboxed evaluation of conditions
+  - Retries with exponential backoff
+  - Timeout protection
+  - Automatic cycle detection
+- **Role-Based Controls** — Execute or skip rules based on user roles.
+- **Monitoring & Observability** — Detailed logs, error tracking, execution paths, and performance statistics.
+- **Async Support** — Non-blocking execution for long-running rules.
 
-Supports child tables, role skipping, debug mode.
+## Core Concepts
 
-### 3. Code Quality
+1. **Rule**  
+   The entry point. Specifies the target DocType, trigger event (e.g., `before_save`, `validate`), optional filters/conditions, and linked actions.
 
-The code is high-quality, following Python best practices and Frappe conventions.
+2. **Rule Action**  
+   Nodes in the graph. Each links to a Process Method, accepts inputs/configs, and defines transitions (e.g., success → next, fail → stop).
 
-**Readability:**
-- Clear structure with docstrings, type hints, constants (e.g., OPERATORS map).
-- Logical separation: Core logic in classes (Coordinator, Engine, Evaluator), utils in separate files.
-- Consistent naming (e.g., _private methods), error handling with custom exceptions.
+3. **Process Method**  
+   Reusable Python functions with JSON schemas for dynamic UI forms. Methods are registered automatically and can be pure (no side effects) or mutating.
 
-**Maintainability:**
-- Modular: Easy to add methods (decorator + allowed_modules).
-- Extensible: Schemas for validation, proxies for safety.
-- Versioning in methods, backward compat in registry.
+## Execution Flow Example
 
-**Potential Refactoring Opportunities:**
-- Engine.py has incomplete code in the provided snippet (cuts off at loop handling); ensure full implementation for all node types.
-- Add more unit tests (none visible; recommend for evaluator, engine traversal).
-- Consolidate caching logic (Redis/local) into a utility class.
-- Use more enums for strings (e.g., action_types, side_effects).
-- Pre-commit hooks (.pre-commit-config.yaml) and linting (.eslintrc, pyproject.toml) are present, enforcing style.
+A typical rule might look like this:
 
-Overall, clean and professional; small repo size aids maintenance.
+```mermaid
+graph LR
+    Trigger[Rule Trigger] --> Action1[Validate Data]
+    Action1 -->|Valid| Action2[Check Duplicates]
+    Action1 -->|Invalid| Stop[Stop Execution]
+    Action2 -->|Found| Action3[Block Save]
+    Action2 -->|None| Action4[Enrich Data]
+```
 
-### 4. Security & Permissions
+For visual inspiration of similar flowcharts in ERPNext ecosystems:<grok:render card_id="823abd" card_type="image_card" type="render_searched_image">
+<argument name="image_id">0</argument>
+<argument name="size">"LARGE"</argument>
+</grok:render><grok:render card_id="43fad8" card_type="image_card" type="render_searched_image">
+<argument name="image_id">1</argument>
+<argument name="size">"LARGE"</argument>
+</grok:render><grok:render card_id="fb1d2e" card_type="image_card" type="render_searched_image">
+<argument name="image_id">2</argument>
+<argument name="size">"LARGE"</argument>
+</grok:render>
 
-Security is a focus, with multiple layers to prevent abuse.
+## Installation
 
-**Access Enforcement:**
-- Role-based: Skip rules for specific roles; method requires_permission.
-- Eligibility: Active check, event match, conditions/filters.
+```bash
+# From your Frappe bench directory
+bench get-app flexirule https://github.com/Sendipad/flexirule
+bench --site your-site.local install-app flexirule
+```
 
-**Rule Authoring Restrictions:**
-- DocTypes follow Frappe permissions (System Manager for create/write).
-- Methods limited to allowed_modules (hooks.py), preventing arbitrary imports.
+Restart your bench after installation.
 
-**Execution Safety:**
-- Safe eval for Python filters (restricted globals).
-- Read-only doc proxy in pure methods prevents mutations.
-- Restricted SafeFrappeAPI: Only read ops (get_value, get_all), no writes/sql.
-- Schema validation (jsonschema) for configs/mappings.
-- Timeouts, retry limits, cycle detection (visit counts) prevent DoS.
-- Async queuing for long-running, with timeout.
-- Logging without sensitive data exposure.
+## Extensibility & Safety
 
-No major vulnerabilities; good for production with audits.
+- Add custom Process Methods via decorators (restricted to allowed modules for security).
+- JSON schemas ensure safe configuration.
+- Execution sandbox with read-only proxies, restricted APIs, and protections against infinite loops or DoS.
+- Backward compatibility prioritized post-v1.0.
 
-### 5. Performance
+## Contributing
 
-Designed for efficiency in ERP environments.
+Contributions are welcome! 
+- Open issues for bugs/features.
+- Submit pull requests following Frappe standards.
+- See [CONTRIBUTING.md](https://github.com/Sendipad/flexirule/blob/develop/CONTRIBUTING.md) for details.
 
-**Potential Bottlenecks:**
-- Graph traversal in complex rules/loops (max iterations 1000, visits 100/node).
-- DB queries for rules if cache misses (mitigated by Redis).
+## Status & Roadmap
 
-**Efficiency of Rule Evaluation:**
-- Caching: Active rules (Redis hash), applicable rules (5-min expiry), local request cache.
-- Quick exits: Has_active_rules check, fast JSON conditions before Python.
-- Async for non-blocking.
-- Optimized field resolution in evaluator (dot notation, aggregates).
+- API and data model are stabilizing.
+- Focus on production readiness: testing, documentation, and more built-in methods.
 
-**Suggestions for Optimization:**
-- Profile engine traversal with cProfile for large graphs.
-- Add caching for method schemas/configs.
-- Parallel execution for independent branches (if added).
-- Index Rule DocType on document_type, trigger_event, is_active.
-- Load test with many rules; set alerts on stats (execution_count, average_time).
+FlexiRule aims to become the go-to solution for declarative business logic in Frappe/ERPNext ecosystems.
 
-Baseline looks solid for large datasets (e.g., dedup methods not fetched but implied efficient).
-
-### 6. Frontend-Backend Integration
-
-Conformance is strong, leveraging Frappe's UI features.
-
-**UI Elements:**
-- Rule builder: Drag-and-drop for actions (position_x/y in Rule Action), likely in rule_builder.bundle.js.
-- Dynamic forms: Process Method schemas generate config UIs (JSON schemas for input/config/output).
-- Doctype JS: rule.js for custom behavior (e.g., configures button).
-
-**Integration:**
-- Backend DocTypes (JSON) define fields, options, dependencies (e.g., depends_on for condition fields).
-- API: api.py (not fetched) likely for previews/tests.
-- Validation: Schemas ensure UI inputs match backend (jsonschema validation in engine).
-- Visual flow stored in actions table, executed backend.
-
-Improvements: Real-time graph validation in UI to catch cycles early.
-
-### 7. Production Readiness
-
-Early-stage (v0.0.1) but solid foundation; active development (recent commits).
-
-**Missing Features:**
-- Full node implementations (e.g., Wait/Sub-Rule details cut off).
-- Comprehensive tests (tests/ dir empty).
-- Advanced monitoring (integrate with Frappe's scheduler logs).
-- Rule export/import, versioning.
-
-**Error Handling and Logging:**
-- Robust: Custom exceptions, try/except in engine, log per action/error.
-- Stats: Execution count, last executed/error, average time (in DocTypes).
-- Persistence: Execution logs (tabRule Execution Log, cleared daily).
-
-**Scalability Considerations:**
-- Async mode for high-load.
-- Caching reduces DB hits.
-- Supports large ERPs via Frappe integration.
-- Gaps: Distributed locking for concurrent edits, sharding for massive rules.
-
-Add CI/CD (.github/workflows), contributor guides (CONTRIBUTING.md present).
-
-### 8. Overall Recommendations
-
-FlexiRule is a robust, secure engine aligning with best practices (declarative, modular, safe). To enhance:
-
-- **Best Practices**: Add type annotations everywhere, use enums for constants, integrate pylint/mypy.
-- **Improvements**: Complete engine for all nodes, add unit/integration tests (pytest for core, Cypress for UI). Implement full dedup/enrichment methods. Enhance docs with method examples (EXAMPLES.md mentioned).
-- **Security**: Regular dependency scans (requirements.txt), add rate limiting.
-- **Performance**: Instrument with Prometheus for stats, optimize evaluator for complex conditions.
-- **Usability**: UI previews for rule tests, audit trails for changes.
-- **Production**: Enforce backward compat (version in methods), add migrations (patches.txt).
-
-With these, it's ready for beta; strong potential for ERP automation.
