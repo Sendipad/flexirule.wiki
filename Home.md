@@ -58,16 +58,11 @@ graph LR
     Action2 -->|None| Action4[Enrich Data]
 ```
 
-For visual inspiration of similar flowcharts in ERPNext ecosystems:<grok:render card_id="823abd" card_type="image_card" type="render_searched_image">
-<argument name="image_id">0</argument>
-<argument name="size">"LARGE"</argument>
-</grok:render><grok:render card_id="43fad8" card_type="image_card" type="render_searched_image">
-<argument name="image_id">1</argument>
-<argument name="size">"LARGE"</argument>
-</grok:render><grok:render card_id="fb1d2e" card_type="image_card" type="render_searched_image">
-<argument name="image_id">2</argument>
-<argument name="size">"LARGE"</argument>
-</grok:render>
+For visual inspiration of similar flowcharts in ERPNext ecosystems:
+![grok_1766021604515](https://github.com/user-attachments/assets/a880aa96-d3db-4f73-b553-5376b62d0868)
+<img width="1636" height="853" alt="grok_1766021584371" src="https://github.com/user-attachments/assets/ffb18c82-aadd-48ad-8ebf-1d0644199985" />
+<img width="4953" height="3780" alt="grok_1766021580790" src="https://github.com/user-attachments/assets/5d78c631-ffe7-41d3-a74b-3ee2e44e66b4" />
+
 
 ## Installation
 
